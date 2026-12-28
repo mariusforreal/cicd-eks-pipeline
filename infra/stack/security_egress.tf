@@ -21,7 +21,7 @@ resource "aws_vpc_security_group_egress_rule" "https_out" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "http_out" {
-  for_each          = { for k, v in local.ci_groups : k => v if k != "ansible" }
+  for_each          = local.ci_groups
   security_group_id = each.value
   description       = "HTTP for OS package mirrors"
   cidr_ipv4         = "0.0.0.0/0"
