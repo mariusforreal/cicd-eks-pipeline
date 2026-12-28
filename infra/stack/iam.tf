@@ -124,7 +124,19 @@ resource "aws_iam_role_policy" "read_ci_secrets" {
 # Ansible reads the instance inventory (to find hosts by tag) and starts SSM sessions.
 data "aws_iam_policy_document" "ansible" {
   statement {
-    actions   = ["ec2:DescribeInstances", "ssm:DescribeInstanceInformation", "ssm:StartSession", "ssm:TerminateSession", "ssm:SendCommand", "ssm:GetCommandInvocation", "ssm:ListCommandInvocations"]
+    actions = [
+      "ec2:DescribeInstances",
+      "ssm:DescribeInstanceInformation",
+      "ssm:DescribeInstanceProperties",
+      "ssm:DescribeSessions",
+      "ssm:GetConnectionStatus",
+      "ssm:StartSession",
+      "ssm:ResumeSession",
+      "ssm:TerminateSession",
+      "ssm:SendCommand",
+      "ssm:GetCommandInvocation",
+      "ssm:ListCommandInvocations",
+    ]
     resources = ["*"]
   }
 

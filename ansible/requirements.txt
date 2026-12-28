@@ -1,0 +1,6 @@
+# Python dependencies for running the playbooks. The full `ansible` package bundles the collections
+# used here (amazon.aws, community.aws, community.docker, community.general, ansible.posix), so
+# installation does not depend on Ansible Galaxy being reachable.
+ansible>=11
+boto3
+botocore
