@@ -1,0 +1,8 @@
+apiVersion: v2
+name: repo-pulse
+description: RepoPulse, a GitHub repository health check service
+type: application
+version: 1.0.0
+# The pipeline overrides image.tag with the build's immutable tag; appVersion is informational.
+appVersion: "1.0.0"
+kubeVersion: ">=1.30.0-0"

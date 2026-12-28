@@ -1,0 +1,11 @@
+RepoPulse {{ .Values.image.tag }} is deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+{{- if .Values.ingress.enabled }}
+
+The public load balancer takes a few minutes to appear. Find its address with:
+  kubectl -n {{ .Release.Namespace }} get ingress {{ include "repo-pulse.fullname" . }} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
+{{- else }}
+
+Reach it inside the cluster with:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "repo-pulse.fullname" . }} 8080:{{ .Values.service.port }}
+{{- end }}

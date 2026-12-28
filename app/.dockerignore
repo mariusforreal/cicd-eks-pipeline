@@ -1,0 +1,9 @@
+target/*
+!target/repo-pulse-*.jar
+.git/
+.gitignore
+.idea/
+.vscode/
+*.md
+Dockerfile*
+.dockerignore

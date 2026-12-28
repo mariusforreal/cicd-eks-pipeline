@@ -1,0 +1,47 @@
+{{- if .Values.monitoring.alerts.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "repo-pulse.fullname" . }}
+  labels:
+    {{- include "repo-pulse.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: repo-pulse
+      rules:
+        - alert: RepoPulseHighErrorRate
+          expr: |
+            sum(rate(http_server_requests_seconds_count{application="repo-pulse",status=~"5.."}[5m]))
+              / clamp_min(sum(rate(http_server_requests_seconds_count{application="repo-pulse"}[5m])), 1) > 0.05
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "RepoPulse is returning more than 5% server errors"
+        - alert: RepoPulseSlowResponses
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{application="repo-pulse"}[5m]))) > 2
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "RepoPulse p95 latency is above 2 seconds"
+        - alert: RepoPulseReplicasUnavailable
+          expr: |
+            kube_deployment_status_replicas_available{deployment=~".*repo-pulse.*"}
+              < kube_deployment_spec_replicas{deployment=~".*repo-pulse.*"}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "RepoPulse has fewer ready replicas than desired"
+        - alert: RepoPulseHighMemory
+          expr: |
+            max(jvm_memory_used_bytes{application="repo-pulse",area="heap"}
+              / jvm_memory_max_bytes{application="repo-pulse",area="heap"}) > 0.9
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "RepoPulse JVM heap is above 90%"
+{{- end }}

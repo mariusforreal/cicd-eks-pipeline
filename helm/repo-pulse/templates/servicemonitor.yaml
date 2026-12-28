@@ -1,0 +1,16 @@
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "repo-pulse.fullname" . }}
+  labels:
+    {{- include "repo-pulse.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "repo-pulse.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /actuator/prometheus
+      interval: {{ .Values.monitoring.serviceMonitor.interval }}
+{{- end }}

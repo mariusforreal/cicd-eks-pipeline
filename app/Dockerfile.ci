@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1.7
+#
+# Image build for the Jenkins pipeline. The jar was already built AND tested in an earlier stage,
+# so this file only packages that exact artifact. What was tested is what ships.
+
+FROM eclipse-temurin:21-jre AS layers
+WORKDIR /layers
+COPY target/repo-pulse-*.jar app.jar
+RUN java -Djarmode=tools -jar app.jar extract --layers --destination extracted
+
+FROM eclipse-temurin:21-jre
+ARG GIT_COMMIT=unknown
+ARG BUILD_DATE=unknown
+LABEL org.opencontainers.image.title="repo-pulse" \
+      org.opencontainers.image.source="https://github.com/mariusforreal/cicd-eks-pipeline" \
+      org.opencontainers.image.revision="${GIT_COMMIT}" \
+      org.opencontainers.image.created="${BUILD_DATE}"
+
+RUN groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+WORKDIR /app
+
+COPY --from=layers --chown=app:app /layers/extracted/dependencies/ ./
+COPY --from=layers --chown=app:app /layers/extracted/spring-boot-loader/ ./
+COPY --from=layers --chown=app:app /layers/extracted/snapshot-dependencies/ ./
+COPY --from=layers --chown=app:app /layers/extracted/application/ ./
+
+ENV GIT_COMMIT=${GIT_COMMIT} \
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom"
+
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "app.jar"]

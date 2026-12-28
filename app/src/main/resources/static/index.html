@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepoPulse | Repository health at a glance</title>
+<meta name="description" content="Enter any public GitHub repository and get an instant health check: activity, community, licence and language mix.">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="container bar">
+    <a class="brand" href="/"><span class="brand-mark">R</span> RepoPulse</a>
+    <nav class="nav">
+      <a href="#how">How it works</a>
+      <a href="#pipeline">The pipeline</a>
+    </nav>
+  </div>
+</header>
+
+<main class="container">
+  <section class="hero">
+    <span class="eyebrow">Delivered by Jenkins &middot; running on Amazon EKS</span>
+    <h1>How healthy is that <span class="grad">GitHub repository</span>?</h1>
+    <p class="lead">Type any public repository and get an instant health check: how recently it was updated, how much community it has, whether it is licensed, and what it is written in.</p>
+
+    <form id="lookup" class="lookup" autocomplete="off" novalidate>
+      <label class="sr-only" for="repo">Repository</label>
+      <input id="repo" name="repo" type="text" placeholder="owner/name, for example kubernetes/kubernetes" maxlength="140" spellcheck="false" required>
+      <button class="btn btn-primary" type="submit" id="go">Check health</button>
+    </form>
+    <p class="examples">Try
+      <button type="button" class="chip" data-repo="kubernetes/kubernetes">kubernetes/kubernetes</button>
+      <button type="button" class="chip" data-repo="hashicorp/terraform">hashicorp/terraform</button>
+      <button type="button" class="chip" data-repo="spring-projects/spring-boot">spring-projects/spring-boot</button>
+    </p>
+  </section>
+
+  <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+
+  <section id="result" class="result" hidden>
+    <div class="card summary">
+      <div class="summary-head">
+        <div>
+          <h2 id="r-name"></h2>
+          <p id="r-desc" class="muted"></p>
+          <p class="tags" id="r-topics"></p>
+        </div>
+        <div class="score" aria-label="Health score">
+          <div class="score-ring" id="r-ring"><span id="r-score">0</span></div>
+          <div class="score-label">health</div>
+        </div>
+      </div>
+      <div class="metrics">
+        <div class="metric"><div class="metric-value" id="r-stars">0</div><div class="metric-label">stars</div></div>
+        <div class="metric"><div class="metric-value" id="r-forks">0</div><div class="metric-label">forks</div></div>
+        <div class="metric"><div class="metric-value" id="r-issues">0</div><div class="metric-label">open issues</div></div>
+        <div class="metric"><div class="metric-value" id="r-watchers">0</div><div class="metric-label">watchers</div></div>
+      </div>
+      <dl class="kv">
+        <dt>Activity</dt><dd><span id="r-activity" class="pill"></span> <span id="r-push" class="muted"></span></dd>
+        <dt>Licence</dt><dd id="r-license"></dd>
+        <dt>Created</dt><dd id="r-created"></dd>
+        <dt>Link</dt><dd><a id="r-link" target="_blank" rel="noopener noreferrer"></a></dd>
+      </dl>
+    </div>
+
+    <div class="card">
+      <h3>Languages</h3>
+      <div class="bar-stack" id="r-bar" role="img" aria-label="Language breakdown"></div>
+      <ul class="legend" id="r-legend"></ul>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <h2>How it works</h2>
+    <div class="grid grid-3">
+      <div class="card"><h3>1. You ask</h3><p>The page calls a small Spring Boot API. Input is validated against GitHub's naming rules before anything leaves the service.</p></div>
+      <div class="card"><h3>2. We look it up</h3><p>The service queries the public GitHub API with strict timeouts and a short-lived cache, so popular repositories do not burn the rate limit.</p></div>
+      <div class="card"><h3>3. We score it</h3><p>Recent activity, community size, licence and documentation combine into a transparent 0 to 100 health score.</p></div>
+    </div>
+  </section>
+
+  <section class="section" id="pipeline">
+    <h2>How this page got here</h2>
+    <p class="muted center">Every change to this app goes through the same automated pipeline.</p>
+    <ol class="flow">
+      <li><strong>Push to GitHub</strong><span>A webhook starts a Jenkins build</span></li>
+      <li><strong>Build and test</strong><span>Unit tests with a coverage gate</span></li>
+      <li><strong>SonarQube</strong><span>Code quality gate must pass</span></li>
+      <li><strong>Image and scan</strong><span>Container built, scanned by Trivy</span></li>
+      <li><strong>Amazon ECR</strong><span>Immutable, versioned image</span></li>
+      <li><strong>Helm to EKS</strong><span>Rolling update, auto rollback</span></li>
+    </ol>
+    <div class="card build" id="build" hidden>
+      <h3>Currently serving this request</h3>
+      <dl class="kv">
+        <dt>Version</dt><dd id="b-version" class="mono"></dd>
+        <dt>Commit</dt><dd id="b-commit" class="mono"></dd>
+        <dt>Pod</dt><dd id="b-instance" class="mono"></dd>
+      </dl>
+      <p class="hint">Reload a few times during a deployment and the pod name changes as the rollout progresses.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="container foot">
+    <span>RepoPulse &middot; Spring Boot on Kubernetes &middot; provisioned with Terraform and Ansible</span>
+    <span>Data from the public GitHub API</span>
+  </div>
+</footer>
+<script src="/js/app.js" defer></script>
+</body>
+</html>
