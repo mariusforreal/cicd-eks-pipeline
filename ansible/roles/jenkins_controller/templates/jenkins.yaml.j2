@@ -40,10 +40,6 @@ jenkins:
 security:
   scriptApproval:
     approvedSignatures: []
-  queueItemAuthenticator:
-    authenticators:
-      - global:
-          strategy: triggeringUsersAuthorizationStrategy
 
 unclassified:
   location:
@@ -54,9 +50,6 @@ unclassified:
       - name: "sonarqube"
         serverUrl: "${SONAR_URL}"
         credentialsId: "sonar-token"
-  gitHubPluginConfig:
-    hookSecretConfig:
-      credentialsId: "github-webhook-secret"
   timestamper:
     allPipelines: true
 
