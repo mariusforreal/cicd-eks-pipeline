@@ -7,9 +7,16 @@ resource "random_password" "jenkins_admin" {
   special = false
 }
 
+# SonarQube enforces a password policy (12+ characters with upper, lower, digit and a special character).
+# The special set avoids characters that are awkward in URLs, shells and YAML.
 resource "random_password" "sonar_admin" {
-  length  = 24
-  special = false
+  length           = 24
+  special          = true
+  override_special = "-_.~"
+  min_upper        = 2
+  min_lower        = 2
+  min_numeric      = 2
+  min_special      = 2
 }
 
 resource "random_password" "sonar_db" {
