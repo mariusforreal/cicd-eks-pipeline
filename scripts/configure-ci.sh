@@ -35,7 +35,10 @@ import json, os, shlex, sys
 header = "".join(f"export {k}={shlex.quote(os.environ[k])}\n"
                  for k in ("BUCKET", "JENKINS_IP", "REGION", "BRANCH", "ANSIBLE_ARGS"))
 body = open(os.environ["REMOTE"]).read()
-json.dump({"commands": [header + body], "executionTimeout": ["3600"]}, open(sys.argv[1], "w"))
+# AWS-RunShellScript executes with /bin/sh (dash on Ubuntu), which has no `pipefail`. Hand the real
+# script to bash through a quoted heredoc so it runs exactly as written.
+script = header + "cat > /tmp/remote-ansible-run.sh <<'REMOTE_EOF'\n" + body + "REMOTE_EOF\nexec bash /tmp/remote-ansible-run.sh\n"
+json.dump({"commands": [script], "executionTimeout": ["3600"]}, open(sys.argv[1], "w"))
 PY
 
 CMD_ID="$(aws ssm send-command --region "$REGION" --instance-ids "$CONTROLLER_ID" \
