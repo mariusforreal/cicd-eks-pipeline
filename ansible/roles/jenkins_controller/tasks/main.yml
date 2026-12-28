@@ -1,0 +1,96 @@
+---
+# Jenkins controller in a container, configured entirely by Configuration as Code (JCasC).
+# The setup wizard is disabled, plugins are pinned by the plugin manager, and every credential
+# is injected from Secrets Manager into the container environment: nothing is clicked or committed.
+
+- name: Fetch generated credentials from Secrets Manager
+  ansible.builtin.command: >
+    aws secretsmanager get-secret-value --region {{ aws_region }}
+    --secret-id {{ ci_secret_name }} --query SecretString --output text
+  register: ci_secret_raw
+  changed_when: false
+  no_log: true
+
+- name: Parse the credentials
+  ansible.builtin.set_fact:
+    ci_secret: "{{ ci_secret_raw.stdout | from_json }}"
+  no_log: true
+
+- name: Create the jenkins user (uid 1000 matches the container's user)
+  ansible.builtin.user:
+    name: jenkins
+    uid: 1000
+    shell: /usr/sbin/nologin
+    create_home: false
+  failed_when: false
+
+- name: Create directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "1000"
+    group: "1000"
+    mode: "0755"
+  loop:
+    - "{{ jenkins_home }}"
+    - /opt/jenkins
+    - /opt/jenkins/casc
+
+- name: Plugin list
+  ansible.builtin.copy:
+    src: plugins.txt
+    dest: /opt/jenkins/plugins.txt
+    mode: "0644"
+  register: plugin_list
+
+- name: Dockerfile that bakes the pinned plugins into the image
+  ansible.builtin.template:
+    src: Dockerfile.j2
+    dest: /opt/jenkins/Dockerfile
+    mode: "0644"
+  register: jenkins_dockerfile
+
+- name: Configuration as Code
+  ansible.builtin.template:
+    src: jenkins.yaml.j2
+    dest: /opt/jenkins/casc/jenkins.yaml
+    mode: "0640"
+    owner: "1000"
+    group: "1000"
+  no_log: true
+  notify: Restart jenkins
+
+- name: Environment file (secrets, readable by root only)
+  ansible.builtin.template:
+    src: jenkins.env.j2
+    dest: /opt/jenkins/jenkins.env
+    mode: "0600"
+  no_log: true
+  notify: Restart jenkins
+
+- name: Compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/jenkins/docker-compose.yml
+    mode: "0644"
+  notify: Restart jenkins
+
+- name: Build the Jenkins image with its plugins
+  ansible.builtin.command: docker build -t cicd-jenkins:local /opt/jenkins
+  when: plugin_list.changed or jenkins_dockerfile.changed or (force_rebuild | default(false))
+  changed_when: true
+  notify: Restart jenkins
+
+- name: Start Jenkins
+  ansible.builtin.command: docker compose -f /opt/jenkins/docker-compose.yml up -d
+  register: jenkins_up
+  changed_when: "'Started' in jenkins_up.stderr or 'Created' in jenkins_up.stderr"
+
+- name: Wait for Jenkins to answer
+  ansible.builtin.uri:
+    url: "http://localhost:{{ jenkins_port }}/login"
+    status_code: [200, 403]
+  register: jenkins_ready
+  until: jenkins_ready.status in [200, 403]
+  retries: 60
+  delay: 10

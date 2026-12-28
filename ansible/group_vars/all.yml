@@ -1,0 +1,22 @@
+---
+aws_region: us-east-1
+project: cicdeks
+environment_name: dev
+
+# Pinned versions. Bumping one is a one-line, reviewable change.
+jenkins_image: "jenkins/jenkins:2.580.3-lts-jdk21"
+jenkins_plugin_manager_version: "2.17.0"
+sonarqube_image: "sonarqube:26.12.0.136340-community"
+postgres_image: "postgres:17.12-alpine"
+trivy_version: "0.77.0"
+kubectl_version: "v1.36.8"
+helm_version: "v3.16.4"
+java_package: "openjdk-21-jdk-headless"
+maven_version: "3.9.11"
+
+# Where the generated credentials live (the instance roles may read it; nothing else may).
+ci_secret_name: "cicdeks-dev/ci-credentials"
+
+jenkins_home: /var/lib/jenkins
+jenkins_port: 8080
+sonarqube_port: 9000

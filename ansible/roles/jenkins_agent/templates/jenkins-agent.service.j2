@@ -1,0 +1,17 @@
+[Unit]
+Description=Jenkins build agent
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=jenkins
+WorkingDirectory=/home/jenkins/agent
+ExecStart=/usr/bin/java -jar /home/jenkins/agent.jar -url http://{{ jenkins_public_ip }}:{{ jenkins_port }}/ -name build-agent -secret {{ node_secret.stdout }} -webSocket -workDir /home/jenkins/agent
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

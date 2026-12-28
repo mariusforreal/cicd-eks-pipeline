@@ -1,0 +1,22 @@
+---
+# Dynamic inventory: hosts are discovered from EC2 by tag, so there is no inventory file to keep in sync
+# with Terraform. The hosts have no SSH port open; connections go through SSM Session Manager.
+plugin: amazon.aws.aws_ec2
+regions:
+  - us-east-1
+filters:
+  tag:Project: cicdeks
+  instance-state-name: running
+keyed_groups:
+  - key: tags.Role
+    prefix: role
+    separator: "_"
+hostnames:
+  - instance-id
+compose:
+  ansible_host: instance_id
+  ansible_connection: "'community.aws.aws_ssm'"
+  ansible_aws_ssm_region: "'us-east-1'"
+  ansible_aws_ssm_bucket_name: "'REPLACED_BY_RUN_SCRIPT'"
+  ansible_python_interpreter: "'/usr/bin/python3'"
+  private_ip: private_ip_address

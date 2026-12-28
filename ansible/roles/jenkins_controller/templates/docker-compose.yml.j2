@@ -1,0 +1,17 @@
+services:
+  jenkins:
+    image: cicd-jenkins:local
+    restart: unless-stopped
+    env_file:
+      - /opt/jenkins/jenkins.env
+    ports:
+      - "{{ jenkins_port }}:8080"
+    volumes:
+      - {{ jenkins_home }}:/var/jenkins_home
+      - /opt/jenkins/casc:/var/jenkins_home/casc:ro
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 2g

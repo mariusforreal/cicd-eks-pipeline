@@ -1,0 +1,25 @@
+---
+# Order matters: SonarQube and the Jenkins controller first (the agent needs the controller up to
+# fetch its connection secret), then the agent.
+
+- name: Base configuration for every host
+  hosts: all
+  roles:
+    - role: common
+      vars:
+        install_docker: "{{ inventory_hostname in (groups['role_jenkins_controller'] + groups['role_jenkins_agent'] + groups['role_sonarqube']) }}"
+
+- name: SonarQube
+  hosts: role_sonarqube
+  roles:
+    - sonarqube
+
+- name: Jenkins controller
+  hosts: role_jenkins_controller
+  roles:
+    - jenkins_controller
+
+- name: Jenkins build agent
+  hosts: role_jenkins_agent
+  roles:
+    - jenkins_agent

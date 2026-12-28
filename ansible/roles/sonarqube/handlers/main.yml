@@ -1,0 +1,4 @@
+---
+- name: Restart sonarqube stack
+  ansible.builtin.command: docker compose -f /opt/sonarqube/docker-compose.yml up -d --force-recreate
+  changed_when: true

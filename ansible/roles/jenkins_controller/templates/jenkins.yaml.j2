@@ -1,0 +1,112 @@
+jenkins:
+  systemMessage: "Managed by Configuration as Code. Change it in git (ansible/roles/jenkins_controller), not in the UI."
+  numExecutors: 0          # the controller never builds; all work runs on the agent
+  mode: EXCLUSIVE
+  scmCheckoutRetryCount: 2
+  quietPeriod: 3
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_ID}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    globalMatrix:
+      entries:
+        - user:
+            name: "${JENKINS_ADMIN_ID}"
+            permissions:
+              - "Overall/Administer"
+        - group:
+            name: "authenticated"
+            permissions:
+              - "Overall/Read"
+  crumbIssuer:
+    standard:
+      excludeClientIPFromCrumb: false
+  remotingSecurity:
+    enabled: true
+  nodes:
+    - permanent:
+        name: "build-agent"
+        labelString: "maven docker linux"
+        numExecutors: 2
+        remoteFS: "/home/jenkins/agent"
+        retentionStrategy: "always"
+        launcher:
+          inbound:
+            workDirSettings:
+              disabled: false
+              failIfWorkDirIsMissing: false
+              internalDir: "remoting"
+
+security:
+  scriptApproval:
+    approvedSignatures: []
+  queueItemAuthenticator:
+    authenticators:
+      - global:
+          strategy: triggeringUsersAuthorizationStrategy
+
+unclassified:
+  location:
+    url: "${JENKINS_URL}"
+  sonarGlobalConfiguration:
+    buildWrapperEnabled: true
+    installations:
+      - name: "sonarqube"
+        serverUrl: "${SONAR_URL}"
+        credentialsId: "sonar-token"
+  gitHubPluginConfig:
+    hookSecretConfig:
+      credentialsId: "github-webhook-secret"
+  timestamper:
+    allPipelines: true
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: "github-webhook-secret"
+              secret: "${WEBHOOK_TOKEN}"
+              description: "Shared secret for GitHub webhook deliveries"
+          - string:
+              scope: GLOBAL
+              id: "sonar-token"
+              secret: "${SONAR_ADMIN_PASSWORD}"
+              description: "SonarQube analysis token"
+
+jobs:
+  - script: >
+      multibranchPipelineJob('repo-pulse') {
+        displayName('repo-pulse')
+        description('Build, test, scan, containerise and deploy RepoPulse to EKS')
+        branchSources {
+          github {
+            id('repo-pulse-github')
+            repoOwner('mariusforreal')
+            repository('cicd-eks-pipeline')
+            scanCredentialsId('')
+            buildOriginBranch(true)
+            buildOriginPRMerge(true)
+            buildOriginBranchWithPR(false)
+          }
+        }
+        factory {
+          workflowBranchProjectFactory {
+            scriptPath('Jenkinsfile')
+          }
+        }
+        orphanedItemStrategy {
+          discardOldItems {
+            numToKeep(10)
+          }
+        }
+        triggers {
+          periodicFolderTrigger {
+            interval('1d')
+          }
+        }
+      }

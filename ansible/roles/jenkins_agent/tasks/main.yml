@@ -1,0 +1,132 @@
+---
+# Build agent: Java 21, Maven, Docker, Trivy, kubectl, Helm, AWS CLI. It connects to the controller
+# over WebSocket using a per-node secret (no SSH, no shared keys).
+
+- name: Install Java and build tools
+  ansible.builtin.apt:
+    name:
+      - "{{ java_package }}"
+      - git
+      - zip
+    state: present
+
+- name: Install Maven
+  ansible.builtin.unarchive:
+    src: "https://archive.apache.org/dist/maven/maven-3/{{ maven_version }}/binaries/apache-maven-{{ maven_version }}-bin.tar.gz"
+    dest: /opt
+    remote_src: true
+    creates: "/opt/apache-maven-{{ maven_version }}"
+
+- name: Put Maven on the PATH
+  ansible.builtin.file:
+    src: "/opt/apache-maven-{{ maven_version }}/bin/mvn"
+    dest: /usr/local/bin/mvn
+    state: link
+
+- name: Install kubectl
+  ansible.builtin.get_url:
+    url: "https://dl.k8s.io/release/{{ kubectl_version }}/bin/linux/amd64/kubectl"
+    dest: /usr/local/bin/kubectl
+    mode: "0755"
+
+- name: Install Helm
+  ansible.builtin.unarchive:
+    src: "https://get.helm.sh/helm-{{ helm_version }}-linux-amd64.tar.gz"
+    dest: /tmp
+    remote_src: true
+    creates: /tmp/linux-amd64/helm
+
+- name: Place the helm binary
+  ansible.builtin.copy:
+    src: /tmp/linux-amd64/helm
+    dest: /usr/local/bin/helm
+    mode: "0755"
+    remote_src: true
+
+- name: Install Trivy
+  ansible.builtin.unarchive:
+    src: "https://github.com/aquasecurity/trivy/releases/download/v{{ trivy_version }}/trivy_{{ trivy_version }}_Linux-64bit.tar.gz"
+    dest: /usr/local/bin
+    remote_src: true
+    include: [trivy]
+    creates: /usr/local/bin/trivy
+
+- name: Create the jenkins user and give it Docker access
+  ansible.builtin.user:
+    name: jenkins
+    shell: /bin/bash
+    groups: docker
+    append: true
+    create_home: true
+
+- name: Agent work directory
+  ansible.builtin.file:
+    path: /home/jenkins/agent
+    state: directory
+    owner: jenkins
+    group: jenkins
+    mode: "0755"
+
+- name: Wait for the controller API
+  ansible.builtin.uri:
+    url: "http://{{ jenkins_public_ip }}:{{ jenkins_port }}/login"
+    status_code: [200, 403]
+  register: controller
+  until: controller.status in [200, 403]
+  retries: 60
+  delay: 10
+
+- name: Download the agent jar from the controller
+  ansible.builtin.get_url:
+    url: "http://{{ jenkins_public_ip }}:{{ jenkins_port }}/jnlpJars/agent.jar"
+    dest: /home/jenkins/agent.jar
+    owner: jenkins
+    group: jenkins
+    mode: "0644"
+    force: true
+  notify: Restart jenkins agent
+
+- name: Fetch generated credentials
+  ansible.builtin.command: >
+    aws secretsmanager get-secret-value --region {{ aws_region }}
+    --secret-id {{ ci_secret_name }} --query SecretString --output text
+  register: ci_secret_raw
+  changed_when: false
+  no_log: true
+
+- name: Parse the credentials
+  ansible.builtin.set_fact:
+    ci_secret: "{{ ci_secret_raw.stdout | from_json }}"
+  no_log: true
+
+- name: Ask the controller for this node's connection secret
+  ansible.builtin.shell: |
+    set -o pipefail
+    CRUMB=$(curl -s -u "$JUSER:$JPASS" -c /tmp/jar "http://{{ jenkins_public_ip }}:{{ jenkins_port }}/crumbIssuer/api/json" | jq -r '.crumbRequestField + ":" + .crumb')
+    curl -s -u "$JUSER:$JPASS" -b /tmp/jar -H "$CRUMB" \
+      "http://{{ jenkins_public_ip }}:{{ jenkins_port }}/computer/build-agent/jenkins-agent.jnlp" \
+      | sed -n 's/.*<argument>\([0-9a-f]\{64\}\)<\/argument>.*/\1/p' | head -1
+  args:
+    executable: /bin/bash
+  environment:
+    JUSER: "{{ ci_secret.jenkins_admin_user }}"
+    JPASS: "{{ ci_secret.jenkins_admin_password }}"
+  register: node_secret
+  changed_when: false
+  no_log: true
+  failed_when: node_secret.stdout | length != 64
+
+- name: Install the agent as a systemd service
+  ansible.builtin.template:
+    src: jenkins-agent.service.j2
+    dest: /etc/systemd/system/jenkins-agent.service
+    mode: "0600"
+  no_log: true
+  notify: Restart jenkins agent
+
+- name: Enable and start the agent
+  ansible.builtin.systemd:
+    name: jenkins-agent
+    enabled: true
+    state: started
+    daemon_reload: true

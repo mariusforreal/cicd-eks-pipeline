@@ -1,0 +1,14 @@
+FROM {{ jenkins_image }}
+
+USER root
+ADD https://github.com/jenkinsci/plugin-installation-manager-tool/releases/download/{{ jenkins_plugin_manager_version }}/jenkins-plugin-manager-{{ jenkins_plugin_manager_version }}.jar /opt/jenkins-plugin-manager.jar
+RUN chmod 0644 /opt/jenkins-plugin-manager.jar
+
+USER jenkins
+COPY plugins.txt /usr/share/jenkins/ref/plugins.txt
+RUN java -jar /opt/jenkins-plugin-manager.jar --war /usr/share/jenkins/jenkins.war \
+      --plugin-file /usr/share/jenkins/ref/plugins.txt --plugin-download-directory /usr/share/jenkins/ref/plugins
+
+# No setup wizard: JCasC provisions the admin user and everything else on first start.
+ENV JAVA_OPTS="-Djenkins.install.runSetupWizard=false -Dhudson.model.UsageStatistics.disabled=true"
+ENV CASC_JENKINS_CONFIG=/var/jenkins_home/casc/jenkins.yaml

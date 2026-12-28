@@ -1,0 +1,69 @@
+---
+# Baseline for every host: patched, time-synced, locked down, with Docker where it is needed.
+
+- name: Wait for cloud-init to finish (user data installs the SSM agent)
+  ansible.builtin.command: cloud-init status --wait
+  changed_when: false
+
+- name: Install baseline packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - jq
+      - unzip
+      - unattended-upgrades
+      - chrony
+      - awscli
+      - python3-boto3
+      - python3-botocore
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Enable automatic security updates
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    mode: "0644"
+
+- name: Keep time in sync
+  ansible.builtin.service:
+    name: chrony
+    state: started
+    enabled: true
+
+- name: Harden sshd even though no SSH port is exposed (defence in depth)
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/99-hardening.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin no
+    mode: "0644"
+  notify: Restart ssh
+
+- name: Install Docker
+  when: install_docker | default(false)
+  block:
+    - name: Install Docker from Ubuntu's repository
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-buildx
+        state: present
+
+    - name: Enable Docker
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Cap container log size
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        content: |
+          {"log-driver": "json-file", "log-opts": {"max-size": "10m", "max-file": "3"}}
+        mode: "0644"
+      notify: Restart docker

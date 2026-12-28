@@ -1,0 +1,29 @@
+# Plugins baked into the controller image. jenkins-plugin-manager resolves and pins their dependencies
+# at image build time, so a rebuild is reproducible and nothing is installed from the UI.
+configuration-as-code
+workflow-aggregator
+git
+github
+github-branch-source
+credentials
+credentials-binding
+plain-credentials
+ssh-credentials
+sonar
+docker-workflow
+docker-commons
+pipeline-stage-view
+pipeline-github-lib
+pipeline-utility-steps
+junit
+jacoco
+htmlpublisher
+timestamper
+ws-cleanup
+ansicolor
+build-timeout
+antisamy-markup-formatter
+matrix-auth
+role-strategy
+prometheus
+job-dsl

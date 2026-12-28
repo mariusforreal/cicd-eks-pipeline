@@ -1,0 +1,4 @@
+---
+- name: Restart jenkins
+  ansible.builtin.command: docker compose -f /opt/jenkins/docker-compose.yml up -d --force-recreate
+  changed_when: true

@@ -1,0 +1,102 @@
+---
+# SonarQube Community Edition with PostgreSQL, both in containers on one host.
+# Admin and database passwords come from Secrets Manager; nothing sensitive is in this repository.
+
+- name: Fetch generated credentials from Secrets Manager
+  ansible.builtin.command: >
+    aws secretsmanager get-secret-value --region {{ aws_region }}
+    --secret-id {{ ci_secret_name }} --query SecretString --output text
+  register: ci_secret_raw
+  changed_when: false
+  no_log: true
+
+- name: Parse the credentials
+  ansible.builtin.set_fact:
+    ci_secret: "{{ ci_secret_raw.stdout | from_json }}"
+  no_log: true
+
+- name: SonarQube's embedded Elasticsearch needs a higher mmap limit
+  ansible.posix.sysctl:
+    name: vm.max_map_count
+    value: "524288"
+    sysctl_set: true
+    state: present
+
+- name: Raise the file-descriptor limit for SonarQube
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-sonarqube.conf
+    content: |
+      fs.file-max=131072
+    mode: "0644"
+
+- name: Create data directories
+  ansible.builtin.file:
+    path: "/opt/sonarqube/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [postgres, data, logs, extensions]
+
+- name: SonarQube and PostgreSQL run as non-root users inside the containers
+  ansible.builtin.file:
+    path: "/opt/sonarqube/{{ item.dir }}"
+    owner: "{{ item.uid }}"
+    group: "{{ item.uid }}"
+    recurse: true
+  loop:
+    - dir: postgres
+      uid: 70
+    - dir: data
+      uid: 1000
+    - dir: logs
+      uid: 1000
+    - dir: extensions
+      uid: 1000
+
+- name: Write the compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/sonarqube/docker-compose.yml
+    mode: "0600"
+  no_log: true
+  notify: Restart sonarqube stack
+
+- name: Start the stack
+  ansible.builtin.command: docker compose -f /opt/sonarqube/docker-compose.yml up -d
+  register: sonar_up
+  changed_when: "'Started' in sonar_up.stderr or 'Created' in sonar_up.stderr"
+
+- name: Wait for SonarQube to report UP
+  ansible.builtin.uri:
+    url: "http://localhost:{{ sonarqube_port }}/api/system/status"
+    return_content: true
+  register: sonar_status
+  until: "'\"status\":\"UP\"' in sonar_status.content"
+  retries: 60
+  delay: 10
+
+- name: Check whether the default admin password is still in place
+  ansible.builtin.uri:
+    url: "http://localhost:{{ sonarqube_port }}/api/authentication/validate"
+    user: admin
+    password: admin
+    force_basic_auth: true
+    return_content: true
+  register: sonar_default_login
+  failed_when: false
+  no_log: true
+
+- name: Replace the default admin password
+  ansible.builtin.uri:
+    url: "http://localhost:{{ sonarqube_port }}/api/users/change_password"
+    method: POST
+    user: admin
+    password: admin
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body:
+      login: admin
+      previousPassword: admin
+      password: "{{ ci_secret.sonar_admin_password }}"
+    status_code: [204]
+  when: "'\"valid\":true' in (sonar_default_login.content | default(''))"
+  no_log: true
