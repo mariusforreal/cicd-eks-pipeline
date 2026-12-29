@@ -84,6 +84,17 @@ module "eks" {
   }
 }
 
+# Inside the VPC the cluster endpoint resolves to private addresses, so the build agent reaches the Kubernetes
+# API through the cluster security group. Allow exactly that: HTTPS from the agent's security group.
+resource "aws_vpc_security_group_ingress_rule" "eks_api_from_agent" {
+  security_group_id            = module.eks.cluster_security_group_id
+  description                  = "Jenkins build agent to the Kubernetes API"
+  referenced_security_group_id = aws_security_group.agent.id
+  ip_protocol                  = "tcp"
+  from_port                    = 443
+  to_port                      = 443
+}
+
 # ---------------------------------------------------------------------------
 # EBS CSI driver role (persistent volumes for Prometheus and Grafana)
 # ---------------------------------------------------------------------------
