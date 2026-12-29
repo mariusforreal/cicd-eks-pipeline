@@ -12,19 +12,25 @@ COPY src/ src/
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -ntp -q package -DskipTests
 
 # ---- Stage 2: split the fat jar into layers so rebuilds only re-push what changed ----
-FROM eclipse-temurin:21-jre AS layers
+FROM eclipse-temurin:21-jre-noble AS layers
 WORKDIR /layers
 COPY --from=build /workspace/target/repo-pulse-*.jar app.jar
 RUN java -Djarmode=tools -jar app.jar extract --layers --destination extracted
 
 # ---- Stage 3: runtime -----------------------------------------------------
-FROM eclipse-temurin:21-jre
+# Pinned to Ubuntu 24.04 LTS ("noble"); see Dockerfile.ci for why the floating tag is avoided.
+FROM eclipse-temurin:21-jre-noble
 ARG GIT_COMMIT=unknown
 ARG BUILD_DATE=unknown
 LABEL org.opencontainers.image.title="repo-pulse" \
       org.opencontainers.image.source="https://github.com/mariusforreal/cicd-eks-pipeline" \
       org.opencontainers.image.revision="${GIT_COMMIT}" \
       org.opencontainers.image.created="${BUILD_DATE}"
+
+# Pull in the distribution's security fixes that landed after the base image was built.
+RUN apt-get update \
+ && apt-get -y --no-install-recommends upgrade \
+ && rm -rf /var/lib/apt/lists/*
 
 # Non-root user with a fixed numeric UID, so Kubernetes can verify runAsNonRoot.
 RUN groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app

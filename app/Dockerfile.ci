@@ -3,18 +3,27 @@
 # Image build for the Jenkins pipeline. The jar was already built AND tested in an earlier stage,
 # so this file only packages that exact artifact. What was tested is what ships.
 
-FROM eclipse-temurin:21-jre AS layers
+# The base image is pinned to Ubuntu 24.04 LTS ("noble"), not the floating `21-jre` tag. The floating tag
+# moved to Ubuntu 26.04, which ships an extra Go binary (pebble) with several HIGH findings, and Trivy
+# rightly failed the build. A pinned LTS base keeps the image reproducible; Dependabot/Renovate or a
+# deliberate bump moves it forward.
+FROM eclipse-temurin:21-jre-noble AS layers
 WORKDIR /layers
 COPY target/repo-pulse-*.jar app.jar
 RUN java -Djarmode=tools -jar app.jar extract --layers --destination extracted
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:21-jre-noble
 ARG GIT_COMMIT=unknown
 ARG BUILD_DATE=unknown
 LABEL org.opencontainers.image.title="repo-pulse" \
       org.opencontainers.image.source="https://github.com/mariusforreal/cicd-eks-pipeline" \
       org.opencontainers.image.revision="${GIT_COMMIT}" \
       org.opencontainers.image.created="${BUILD_DATE}"
+
+# Pull in the distribution's security fixes that landed after the base image was built.
+RUN apt-get update \
+ && apt-get -y --no-install-recommends upgrade \
+ && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
