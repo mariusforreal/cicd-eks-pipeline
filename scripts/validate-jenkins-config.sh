@@ -33,7 +33,7 @@ docker build -q -t cicd-jenkins:check "$WORK" >/dev/null
 echo "==> Starting Jenkins with the real configuration and dummy secrets"
 docker run -d --name "$NAME" -p 18080:8080 \
   -e JENKINS_ADMIN_ID=admin -e JENKINS_ADMIN_PASSWORD=dummy-password \
-  -e WEBHOOK_TOKEN=dummy-token -e SONAR_URL=http://sonar.invalid:9000 -e SONAR_ADMIN_PASSWORD=dummy \
+  -e WEBHOOK_TOKEN=dummy-token -e SONAR_URL=http://sonar.invalid:9000 -e SONAR_TOKEN=dummy-sonar-token \
   -e JENKINS_URL=http://localhost:18080/ -e GITHUB_REPO_URL=https://github.com/mariusforreal/cicd-eks-pipeline \
   -e AWS_REGION=us-east-1 -e GITHUB_USER=octocat -e GITHUB_TOKEN=dummy-github-token \
   -v "$WORK/casc:/var/jenkins_home/casc:ro" \

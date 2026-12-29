@@ -24,6 +24,69 @@
   changed_when: false
   no_log: true
 
+- name: Where SonarQube lives
+  ansible.builtin.set_fact:
+    sonar_url: "http://{{ hostvars[groups['role_sonarqube'][0]].private_ip }}:{{ sonarqube_port }}"
+
+# The scanner needs a SonarQube analysis TOKEN (a password is rejected with HTTP 401). Create a dedicated
+# analysis token through the API, reuse it while it still works, and regenerate it if it does not.
+- name: Look for a previously generated analysis token
+  ansible.builtin.shell: grep '^SONAR_TOKEN=' /opt/jenkins/jenkins.env | cut -d= -f2-
+  register: sonar_token_existing
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Check whether that token is still accepted
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/authentication/validate"
+    user: "{{ sonar_token_existing.stdout }}"
+    password: ""
+    force_basic_auth: true
+    return_content: true
+  register: sonar_token_check
+  failed_when: false
+  when: sonar_token_existing.stdout | length > 0
+  no_log: true
+
+- name: Generate a fresh analysis token
+  when: >-
+    sonar_token_existing.stdout | length == 0 or
+    '"valid":true' not in (sonar_token_check.content | default(''))
+  block:
+    - name: Revoke any earlier token with the same name
+      ansible.builtin.uri:
+        url: "{{ sonar_url }}/api/user_tokens/revoke"
+        method: POST
+        user: admin
+        password: "{{ ci_secret.sonar_admin_password }}"
+        force_basic_auth: true
+        body_format: form-urlencoded
+        body:
+          name: jenkins-analysis
+        status_code: [200, 204, 400, 404]
+      no_log: true
+
+    - name: Generate the analysis token
+      ansible.builtin.uri:
+        url: "{{ sonar_url }}/api/user_tokens/generate"
+        method: POST
+        user: admin
+        password: "{{ ci_secret.sonar_admin_password }}"
+        force_basic_auth: true
+        body_format: form-urlencoded
+        body:
+          name: jenkins-analysis
+          type: GLOBAL_ANALYSIS_TOKEN
+        return_content: true
+      register: sonar_token_new
+      no_log: true
+
+- name: Use the token that is valid now
+  ansible.builtin.set_fact:
+    sonar_token: "{{ sonar_token_new.json.token if (sonar_token_new.json is defined) else sonar_token_existing.stdout }}"
+  no_log: true
+
 - name: Create the jenkins user (uid 1000 matches the container's user)
   ansible.builtin.user:
     name: jenkins
