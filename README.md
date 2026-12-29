@@ -59,3 +59,86 @@ to ECR and rolled out to EKS, with automatic rollback if anything goes wrong.
 Only `main` deploys; branches stop after the quality checks. A GitHub webhook starts builds with nobody clicking.
 
 ![SonarQube quality gate passed](docs/images/sonarqube-project.png)
+
+## Proof that the safeguards work
+
+These were run against the live stack, not assumed.
+
+| Scenario | What happened |
+|---|---|
+| **A real bug on a feature branch** (the health score changed to always return 100) | 4 tests failed and the build stopped at *Build and test*. No image was built, nothing reached ECR, and production kept serving the previous commit with the correct score (terraform: 85). |
+| **A release whose image cannot start** (`helm upgrade --atomic`) | Helm reported `UPGRADE FAILED ... rolled back due to atomic being set`. During the whole failed rollout 120 of 120 health probes returned 200, and the previous image kept serving. |
+| **Push to GitHub, nobody clicking** | The webhook started build #18 within 15 seconds and it went green end to end. |
+| **A burst of 600 requests from 25 parallel clients** | 120 served, 480 rejected with `429`, a `Retry-After` header and a JSON problem body. The static UI is not limited. |
+| **Security scan** | The first full run was *blocked* by Trivy (see below). After the fix: 0 findings. |
+| **Monitoring** | Prometheus scrapes both pods, counted all 1,553 requests including the 561 rate-limited ones, and loaded the four app alert rules. |
+| **Grafana access** | Anonymous API calls and the default `admin/admin` both return 401. The password is generated and held in Secrets Manager. |
+
+![Grafana dashboard for the running service](docs/images/grafana-dashboard.png)
+
+## Problems found while building it (and the fixes)
+
+Real deployments surface real issues. These are the ones this one did, all fixed in code:
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Trivy failed the image with 11 HIGH findings | The floating `eclipse-temurin:21-jre` tag had moved to Ubuntu 26.04, which ships an extra Go binary | Pin the base to Ubuntu 24.04 LTS (`-noble`) and apply security updates at build time. Scan result: 0 |
+| Jenkins would not start | Configuration as Code rejected settings that the pinned plugin versions no longer accept | `scripts/validate-jenkins-config.sh` boots the real image with the real config locally in about 2 minutes |
+| Builds sat "sleeping" for 45 minutes | Anonymous GitHub API access is capped at 60 requests per hour | Jenkins uses a token from Secrets Manager (5,000 per hour) |
+| SonarQube scan failed with HTTP 401 | The scanner needs an analysis *token*, not the admin password | Ansible generates a token through the API |
+| Quality gate stage hung although the gate was green | SonarQube must call Jenkins back, and it refuses private addresses by default | Ansible registers the webhook and allow-lists only the Jenkins address |
+
+## Running it yourself
+
+Prerequisites: Terraform 1.5+, AWS credentials, the AWS CLI, `gh` logged in, Helm and kubectl, Docker (for the Jenkins
+config validator), JDK 21 and Maven to build locally.
+
+```bash
+scripts/bootstrap-backend.sh                  # S3 state bucket + DynamoDB lock table, once
+cd infra/stack && terraform apply             # VPC, EKS, ECR, CI hosts, IAM, secrets (about 15 minutes)
+cd ../.. && scripts/set-github-token.sh       # lets Jenkins call the GitHub API
+git push                                      # the Ansible controller clones this repo from GitHub
+scripts/configure-ci.sh                       # Ansible: SonarQube, Jenkins controller, agent
+scripts/install-cluster-addons.sh             # load balancer controller, Prometheus, Grafana
+```
+
+Then add a push webhook on the GitHub repository pointing at `http://<jenkins_public_ip>:8080/github-webhook/`, using
+the `webhook_token` value from the `cicdeks-dev/ci-credentials` secret as its secret, and the next push builds and
+deploys by itself. The Jenkins and Grafana passwords are in that same secret. Before any change, check it locally:
+
+```bash
+scripts/validate-jenkins-config.sh            # does Jenkins accept this configuration?
+scripts/lint-jenkinsfile.sh                   # does Jenkins accept this pipeline?
+(cd app && ./mvnw verify)                     # tests + coverage gate
+helm lint helm/repo-pulse --set image.repository=x --set image.tag=1
+```
+
+Tear down with `terraform destroy` in `infra/stack`. It also removes the ECR images and the secrets. The state bucket and
+lock table in `infra/bootstrap` are protected from deletion on purpose.
+
+## Cost
+
+About **$0.60 to $0.80 per hour** while running: the EKS control plane ($0.10), two `t3.medium` nodes, a NAT gateway,
+four EC2 instances (including a `t3.large` build agent), two load balancers and EBS volumes. A full build, verify and
+destroy session costs a few dollars.
+
+## Known limitations
+
+- **HTTP only.** There is no domain or certificate, so Jenkins, Grafana and the app are served over plain HTTP. Jenkins
+  and Grafana are restricted to the admin IP, but put them behind TLS (ACM and a domain) before any real use.
+- **Jenkins is internet-reachable** on port 8080 by design (GitHub webhooks need it), limited to your IP and GitHub's
+  published webhook ranges.
+- **The GitHub token** used for the demo came from the `gh` CLI and has broad scopes. For anything lasting, use a
+  fine-grained read-only token (`GITHUB_TOKEN=... scripts/set-github-token.sh`).
+- **Secrets are in Terraform state** (generated passwords). The state bucket is private and encrypted; restrict who can
+  read it.
+- **The GitHub webhook was created by hand** (one `gh api` call), not by Terraform. A small gap to close with the GitHub
+  provider.
+- **One NAT gateway and a two-node cluster** keep the cost down; set `single_nat_gateway = false` and add nodes for
+  production resilience.
+- The in-app rate limiter is per pod, so the effective ceiling is 60 requests per minute times the number of replicas.
+
+| Deploy failed with an i/o timeout | The agent could not reach the EKS API | One security group rule from the agent to the cluster on 443 |
+| Grafana panels were empty | The dashboard JSON had no datasource | The datasource is set explicitly on every panel |
+| Ansible "worker in a dead state" | Ansible on macOS cannot run the SSM plugin reliably | Ansible runs *on the controller instance*; `scripts/configure-ci.sh` drives it through SSM |
+
