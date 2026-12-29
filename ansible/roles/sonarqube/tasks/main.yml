@@ -113,6 +113,22 @@
   register: sonar_webhooks
   no_log: true
 
+# SonarQube refuses webhooks to private addresses unless they are allow-listed (an SSRF protection).
+# Allow exactly one address: the Jenkins controller.
+- name: Allow webhooks to the Jenkins controller's private address
+  ansible.builtin.uri:
+    url: "http://localhost:{{ sonarqube_port }}/api/settings/set"
+    method: POST
+    user: admin
+    password: "{{ ci_secret.sonar_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body:
+      key: sonar.validateWebhooks.allowedAddresses
+      values: "{{ jenkins_private_ip }}"
+    status_code: [204]
+  no_log: true
+
 - name: Register the Jenkins webhook
   ansible.builtin.uri:
     url: "http://localhost:{{ sonarqube_port }}/api/webhooks/create"
