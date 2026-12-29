@@ -50,11 +50,6 @@ unclassified:
       - name: "sonarqube"
         serverUrl: "${SONAR_URL}"
         credentialsId: "sonar-token"
-  # The repository is public and Jenkins calls the GitHub API anonymously (60 requests/hour). Its default
-  # throttle would put builds to sleep for minutes; with this setting it just proceeds. Add a token
-  # credential to the branch source if you ever need the higher authenticated limit.
-  gitHubConfiguration:
-    apiRateLimitChecker: NoThrottle
   timestamper:
     allPipelines: true
 
@@ -72,6 +67,12 @@ credentials:
               id: "sonar-token"
               secret: "${SONAR_ADMIN_PASSWORD}"
               description: "SonarQube analysis token"
+          - usernamePassword:
+              scope: GLOBAL
+              id: "github-token"
+              username: "${GITHUB_USER}"
+              password: "${GITHUB_TOKEN}"
+              description: "GitHub access for branch scanning and checkout (authenticated API limit)"
 
 jobs:
   - script: >
@@ -83,7 +84,7 @@ jobs:
             id('repo-pulse-github')
             repoOwner('mariusforreal')
             repository('cicd-eks-pipeline')
-            scanCredentialsId('')
+            scanCredentialsId('github-token')
             buildOriginBranch(true)
             buildOriginPRMerge(true)
             buildOriginBranchWithPR(false)

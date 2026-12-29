@@ -16,6 +16,14 @@
     ci_secret: "{{ ci_secret_raw.stdout | from_json }}"
   no_log: true
 
+- name: Fetch the GitHub token from Secrets Manager
+  ansible.builtin.command: >
+    aws secretsmanager get-secret-value --region {{ aws_region }}
+    --secret-id {{ github_token_secret_name }} --query SecretString --output text
+  register: github_token_raw
+  changed_when: false
+  no_log: true
+
 - name: Create the jenkins user (uid 1000 matches the container's user)
   ansible.builtin.user:
     name: jenkins

@@ -16,6 +16,8 @@ maven_version: "3.9.11"
 
 # Where the generated credentials live (the instance roles may read it; nothing else may).
 ci_secret_name: "cicdeks-dev/ci-credentials"
+github_token_secret_name: "cicdeks-dev/github-token"
+github_owner: mariusforreal
 
 jenkins_home: /var/lib/jenkins
 jenkins_port: 8080
