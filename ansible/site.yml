@@ -11,6 +11,9 @@
 
 - name: SonarQube
   hosts: role_sonarqube
+  vars:
+    # SonarQube calls Jenkins back (quality gate webhook) over the private network.
+    jenkins_private_ip: "{{ hostvars[groups['role_jenkins_controller'][0]].private_ip }}"
   roles:
     - sonarqube
 

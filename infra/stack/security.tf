@@ -88,6 +88,25 @@ resource "aws_vpc_security_group_ingress_rule" "sonar_from_jenkins" {
   to_port                      = 9000
 }
 
+# SonarQube calls Jenkins back when an analysis finishes (the quality-gate webhook).
+resource "aws_vpc_security_group_ingress_rule" "jenkins_from_sonar" {
+  security_group_id            = aws_security_group.jenkins.id
+  description                  = "SonarQube quality gate webhook"
+  referenced_security_group_id = aws_security_group.sonarqube.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8080
+  to_port                      = 8080
+}
+
+resource "aws_vpc_security_group_egress_rule" "sonar_to_jenkins" {
+  security_group_id            = aws_security_group.sonarqube.id
+  description                  = "Quality gate webhook to Jenkins"
+  referenced_security_group_id = aws_security_group.jenkins.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8080
+  to_port                      = 8080
+}
+
 resource "aws_vpc_security_group_ingress_rule" "sonar_admin" {
   for_each          = toset(local.admin_cidrs)
   security_group_id = aws_security_group.sonarqube.id

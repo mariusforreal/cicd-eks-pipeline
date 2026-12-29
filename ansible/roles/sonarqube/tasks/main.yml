@@ -100,3 +100,30 @@
     status_code: [204]
   when: "'\"valid\":true' in (sonar_default_login.content | default(''))"
   no_log: true
+
+# Jenkins' waitForQualityGate step does not poll: SonarQube must call Jenkins back when an analysis finishes.
+# Without this webhook the "Quality gate" stage sits until its timeout even though the gate is green.
+- name: List existing SonarQube webhooks
+  ansible.builtin.uri:
+    url: "http://localhost:{{ sonarqube_port }}/api/webhooks/list"
+    user: admin
+    password: "{{ ci_secret.sonar_admin_password }}"
+    force_basic_auth: true
+    return_content: true
+  register: sonar_webhooks
+  no_log: true
+
+- name: Register the Jenkins webhook
+  ansible.builtin.uri:
+    url: "http://localhost:{{ sonarqube_port }}/api/webhooks/create"
+    method: POST
+    user: admin
+    password: "{{ ci_secret.sonar_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body:
+      name: jenkins
+      url: "http://{{ jenkins_private_ip }}:{{ jenkins_port }}/sonarqube-webhook/"
+  when: sonar_webhooks.json.webhooks | selectattr('name', 'equalto', 'jenkins') | list | length == 0
+  no_log: true
+
